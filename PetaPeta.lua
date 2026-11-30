@@ -208,7 +208,7 @@ end
 local ICON = "rbxassetid://4483345998"
 
 local Window = OrionLib:MakeWindow({
-    Name = "FuckHub💫💫 | Peta Peta",
+    Name = "FuckHub💫 | Peta Peta",
     HidePremium = true,
     SaveConfig = false,
     ConfigFolder = "FuckHub💫",
