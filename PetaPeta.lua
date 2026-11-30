@@ -1,7 +1,7 @@
 local ANIME_IMAGE_URL = "https://raw.githubusercontent.com/SystemPetapetaScript/System/refs/heads/main/pic.jpg"
 local ANIME_ASSET_ID = ""
 
-local BORDER_IMAGE_URL = ""
+local BORDER_IMAGE_URL = "https://raw.githubusercontent.com/SystemPetapetaScript/System/refs/heads/main/angry.png"
 local BORDER_ASSET_ID = ""   
 local BORDER_EXTRA = 10      
 
