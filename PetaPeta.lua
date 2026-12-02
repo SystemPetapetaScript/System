@@ -1,11 +1,11 @@
-local ANIME_IMAGE_URL = "https://raw.githubusercontent.com/SystemPetapetaScript/System/refs/heads/main/pic.jpg"
+local ANIME_IMAGE_URL = "https://raw.githubusercontent.com/devthleiuem/System/refs/heads/main/pic.jpg"
 local ANIME_ASSET_ID = ""
 
 local BORDER_IMAGE_URL = ""
 local BORDER_ASSET_ID = ""   
 local BORDER_EXTRA = 10      
 
-local ORION_URL = "https://raw.githubusercontent.com/SystemPetapetaScript/System/refs/heads/main/OrionLib.lua"
+local ORION_URL = "https://raw.githubusercontent.com/devthleiuem/System/refs/heads/main/OrionLib.lua"
 
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
