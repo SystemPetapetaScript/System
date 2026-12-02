@@ -52,7 +52,6 @@ local STR = {
         cat_shop = "Shop Items (Spray, Bell...)",
         sec_player = "Player", tg_grab = "Auto Grab (Aura Sigma)", tg_speed = "Speed Hack",
         tg_noclip = "Noclip (Anti-Void Map)",
-        tg_slim = "Slim Hitbox (fit narrow gaps, no noclip)",
         sec_visuals = "Visuals & ESP", tg_esp = "ESP Item (Smart - No Overlap)", sec_cats = "ESP Categories",
         sec_xray = "Kid X-Ray (Pro)", tg_xray = "X-Ray Kids in Wooden Boxes", tg_tracers = "Tracers to Kids",
         tg_empty = "Show Empty Boxes", btn_xdebug = "Debug: X-Ray Scan Report",
@@ -89,7 +88,6 @@ local STR = {
         cat_shop = "Vật phẩm cửa hàng (Xịt, Chuông...)",
         sec_player = "Người chơi", tg_grab = "Tự động nhặt (Aura Sigma)", tg_speed = "Tăng tốc",
         tg_noclip = "Xuyên tường (Chống rơi void)",
-        tg_slim = "Thu nhỏ hitbox (chui khe hẹp, không xuyên tường)",
         sec_visuals = "Hiển thị & ESP", tg_esp = "ESP vật phẩm (Thông minh - Không chồng chữ)", sec_cats = "Loại ESP",
         sec_xray = "X-Ray trẻ em (Pro)", tg_xray = "X-Ray trẻ trong hộp gỗ", tg_tracers = "Đường kẻ tới trẻ em",
         tg_empty = "Hiện hộp trống", btn_xdebug = "Debug: Báo cáo quét X-Ray",
@@ -1294,50 +1292,6 @@ local function setNoclipMode(on)
     end
 end
 
--- 4b. SLIM HITBOX
--- Keeps collisions ON (you still cannot walk through walls) but makes the body thinner, so it fits
--- narrow gaps: head / torso collision is switched off and the root part is narrowed to SL.width.
-local SL = { conn = nil, orig = setmetatable({}, { __mode = "k" }), hrp = nil, hrpSize = nil, width = 1 }
-local SLIM_PARTS = { "Head", "UpperTorso", "LowerTorso", "Torso" }
-
-local function slimRestore()
-    for part, was in pairs(SL.orig) do
-        if part.Parent then part.CanCollide = was end
-    end
-    SL.orig = setmetatable({}, { __mode = "k" })
-    if SL.hrp and SL.hrp.Parent and SL.hrpSize then SL.hrp.Size = SL.hrpSize end
-    SL.hrp, SL.hrpSize = nil, nil
-end
-
-local function setSlimMode(on)
-    if SL.conn then
-        SL.conn:Disconnect()
-        SL.conn = nil
-    end
-    slimRestore()
-    if not on then return end
-    SL.conn = RunService.Stepped:Connect(function()
-        local char = LocalPlayer.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not hrp then return end
-        if SL.hrp ~= hrp then
-            slimRestore()
-            SL.hrp, SL.hrpSize = hrp, hrp.Size
-        end
-        local size = hrp.Size
-        if size.X ~= SL.width or size.Z ~= SL.width then
-            hrp.Size = Vector3.new(SL.width, SL.hrpSize.Y, SL.width)
-        end
-        for _, name in ipairs(SLIM_PARTS) do
-            local part = char:FindFirstChild(name)
-            if part and part:IsA("BasePart") and part.CanCollide then
-                if SL.orig[part] == nil then SL.orig[part] = true end
-                part.CanCollide = false
-            end
-        end
-    end)
-end
-
 -- 5. AURA (AUTO GRAB ZENI & ITEMS)
 local auraEnabled = false
 local auraLoop = nil
@@ -1867,14 +1821,6 @@ Tabs.Main:AddToggle({
     Default = false,
     Callback = function(state)
         setNoclipMode(state)
-    end
-})
-
-Tabs.Main:AddToggle({
-    Name = L("tg_slim"),
-    Default = false,
-    Callback = function(state)
-        setSlimMode(state)
     end
 })
 
