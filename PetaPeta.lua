@@ -52,6 +52,7 @@ local STR = {
         cat_shop = "Shop Items (Spray, Bell...)",
         sec_player = "Player", tg_grab = "Auto Grab (Aura Sigma)", tg_speed = "Speed Hack",
         tg_noclip = "Noclip (Anti-Void Map)",
+        tg_slim = "Slim Hitbox (fit narrow gaps, no noclip)",
         sec_visuals = "Visuals & ESP", tg_esp = "ESP Item (Smart - No Overlap)", sec_cats = "ESP Categories",
         sec_xray = "Kid X-Ray (Pro)", tg_xray = "X-Ray Kids in Wooden Boxes", tg_tracers = "Tracers to Kids",
         tg_empty = "Show Empty Boxes", btn_xdebug = "Debug: X-Ray Scan Report",
@@ -88,6 +89,7 @@ local STR = {
         cat_shop = "Vật phẩm cửa hàng (Xịt, Chuông...)",
         sec_player = "Người chơi", tg_grab = "Tự động nhặt (Aura Sigma)", tg_speed = "Tăng tốc",
         tg_noclip = "Xuyên tường (Chống rơi void)",
+        tg_slim = "Thu nhỏ hitbox (chui khe hẹp, không xuyên tường)",
         sec_visuals = "Hiển thị & ESP", tg_esp = "ESP vật phẩm (Thông minh - Không chồng chữ)", sec_cats = "Loại ESP",
         sec_xray = "X-Ray trẻ em (Pro)", tg_xray = "X-Ray trẻ trong hộp gỗ", tg_tracers = "Đường kẻ tới trẻ em",
         tg_empty = "Hiện hộp trống", btn_xdebug = "Debug: Báo cáo quét X-Ray",
@@ -254,40 +256,77 @@ local function addChamsRGB(model)
     end
 end
 
+-- Builds a descendant list in slices (yielding between slices) so a big map never causes one long
+-- frame hitch. fast = true skips the yielding (used when a result is needed immediately).
+local function snapshotDescendants(root, fast)
+    local out, stack, n = {}, { root }, 0
+    while #stack > 0 do
+        local inst = table.remove(stack)
+        for _, c in ipairs(inst:GetChildren()) do
+            out[#out + 1] = c
+            stack[#stack + 1] = c
+        end
+        n = n + 1
+        if not fast and n % 400 == 0 then task.wait() end
+    end
+    return out
+end
+
 local chamsHighlights = {}
+local chamsSet = setmetatable({}, { __mode = "k" })
+local CHAMS_NAMES = {
+    enemymodel = true, enemymodels = true, enemymodel_stage6 = true, enemymodel_stage7 = true,
+    enemymodel_stage8 = true, enemymodel_stage9 = true, enemymodel_stage10 = true,
+    stage = true, enemy = true,
+}
+
+local function isChamsTarget(model)
+    local name = string.lower(model.Name)
+    return string.find(name, "peta") ~= nil or CHAMS_NAMES[name] == true
+end
+
+local function trackChams(model)
+    local old = chamsSet[model]
+    if old and old.Parent then return end
+    addChamsRGB(model)
+    local hl = model:FindFirstChild("PetaPetaChams")
+    if hl then
+        chamsSet[model] = hl
+        chamsHighlights[#chamsHighlights + 1] = hl
+    end
+end
+
+-- New models are picked up instantly through the event; the slow rescan below only catches
+-- models that were renamed after spawning. (The old loop walked the whole map every 2 seconds.)
+workspace.DescendantAdded:Connect(function(d)
+    if d:IsA("Model") then
+        task.defer(function()
+            if d.Parent and isChamsTarget(d) then pcall(trackChams, d) end
+        end)
+    end
+end)
 
 task.spawn(function()
     while true do
-        chamsHighlights = {}
-        for _, item in pairs(workspace:GetDescendants()) do
-            if item:IsA("Model") then
-                local name = string.lower(item.Name)
-                if string.find(name, "peta")
-                    or name == "enemymodel"
-                    or name == "enemymodels"
-                    or name == "enemymodel_stage6"
-                    or name == "enemymodel_stage7"
-                    or name == "enemymodel_stage8"
-                    or name == "enemymodel_stage9"
-                    or name == "enemymodel_stage10"
-                    or name == "stage"
-                    or name == "enemy" then
-                    
-                    addChamsRGB(item)
-                    local highlight = item:FindFirstChild("PetaPetaChams")
-                    if highlight then table.insert(chamsHighlights, highlight) end
-                end
+        for _, item in ipairs(snapshotDescendants(workspace)) do
+            if item.Parent and item:IsA("Model") and isChamsTarget(item) then
+                pcall(trackChams, item)
             end
         end
-        task.wait(2)
+        task.wait(20)
     end
 end)
 
 task.spawn(function()
     while true do
         local color = getRainbowColor()
-        for _, highlight in ipairs(chamsHighlights) do
-            highlight.FillColor = color
+        for i = #chamsHighlights, 1, -1 do
+            local hl = chamsHighlights[i]
+            if hl.Parent then
+                hl.FillColor = color
+            else
+                table.remove(chamsHighlights, i)
+            end
         end
         task.wait(0.1)
     end
@@ -651,15 +690,14 @@ local function cleanupEntries()
 end
 
 local function scanWorkspace()
-    local n = 0
-    for _, d in ipairs(workspace:GetDescendants()) do
-        if d:IsA("BasePart") then
-            pcall(addEntry, d)
-        elseif d:IsA("Model") then
-            pcall(addModelEntry, d)
+    for _, d in ipairs(snapshotDescendants(workspace)) do
+        if d.Parent then
+            if d:IsA("BasePart") then
+                pcall(addEntry, d)
+            elseif d:IsA("Model") then
+                pcall(addModelEntry, d)
+            end
         end
-        n = n + 1
-        if n % 2500 == 0 then task.wait() end
     end
 end
 
@@ -796,7 +834,7 @@ local function setESPMode(on)
         while espEnabled and token == espToken do
             cleanupEntries()
             scanWorkspace()
-            for _ = 1, 4 do
+            for _ = 1, 20 do
                 task.wait(0.5)
                 if not (espEnabled and token == espToken) then return end
                 cleanupEntries()
@@ -878,7 +916,7 @@ local function collectXray()
         return true
     end
 
-    for _, d in ipairs(workspace:GetDescendants()) do
+    for _, d in ipairs(snapshotDescendants(workspace)) do
         if d:IsA("Model") then
             if isXrayKidModel(d) then
                 if not isNPCExcluded(d) then
@@ -1129,7 +1167,7 @@ local function setXrayMode(on)
     task.spawn(function()
         while xrayEnabled and token == xrayToken do
             pcall(scanXray, token)
-            task.wait(1.5)
+            task.wait(3)
         end
     end)
 end
@@ -1192,6 +1230,26 @@ end
 local noclipEnabled = false
 local noclipLoop = nil
 local safeY = nil
+local NC = { orig = setmetatable({}, { __mode = "k" }), parts = {}, char = nil, refreshAt = 0 }
+
+local function ncRefreshParts(char)
+    local parts = {}
+    for _, v in ipairs(char:GetDescendants()) do
+        if v:IsA("BasePart") then parts[#parts + 1] = v end
+    end
+    NC.parts, NC.char, NC.refreshAt = parts, char, os.clock() + 0.5
+end
+
+-- Put back ONLY the parts we changed, exactly as they were. Setting CanCollide = true on every part
+-- (the old behaviour) also switches collision on for accessories and tools, which fattens the hitbox
+-- and stops the character from fitting through narrow gaps.
+local function ncRestore()
+    for part, was in pairs(NC.orig) do
+        if part.Parent then part.CanCollide = was end
+    end
+    NC.orig = setmetatable({}, { __mode = "k" })
+    NC.parts, NC.char = {}, nil
+end
 
 local function setNoclipMode(on)
     noclipEnabled = on
@@ -1202,39 +1260,82 @@ local function setNoclipMode(on)
     if on then
         noclipLoop = RunService.Stepped:Connect(function()
             local char = LocalPlayer.Character
-            if char then
-                local hum = char:FindFirstChildWhichIsA("Humanoid")
-                local hrp = char:FindFirstChild("HumanoidRootPart")
-                if hum and hrp then
-                    for _, v in ipairs(char:GetDescendants()) do
-                        if v:IsA("BasePart") then
-                            v.CanCollide = false
-                        end
-                    end
-                    if hrp.Position.Y > 2 then
-                        if (not safeY) or (hrp.Position.Y > safeY and hrp.Position.Y > 15) then
-                            safeY = hrp.Position.Y
-                        end
-                    end
-                    if hrp.Position.Y < -10 then
-                        local newY = (safeY and safeY > 10) and safeY or 25
-                        hrp.CFrame = CFrame.new(hrp.Position.X, newY, hrp.Position.Z)
-                        if hum.Sit then hum.Sit = false end
-                        hum.PlatformStand = false
-                    end
+            if not char then return end
+            local hum = char:FindFirstChildWhichIsA("Humanoid")
+            local hrp = char:FindFirstChild("HumanoidRootPart")
+            if not (hum and hrp) then return end
+
+            if NC.char ~= char or os.clock() >= NC.refreshAt then ncRefreshParts(char) end
+            local parts = NC.parts
+            for i = 1, #parts do
+                local v = parts[i]
+                -- only write when needed: rewriting every step makes the physics stutter
+                if v.CanCollide then
+                    if NC.orig[v] == nil then NC.orig[v] = true end
+                    v.CanCollide = false
                 end
+            end
+
+            local y = hrp.Position.Y
+            if y > 2 then
+                if (not safeY) or (y > safeY and y > 15) then
+                    safeY = y
+                end
+            end
+            if y < -10 then
+                local newY = (safeY and safeY > 10) and safeY or 25
+                hrp.CFrame = CFrame.new(hrp.Position.X, newY, hrp.Position.Z)
+                if hum.Sit then hum.Sit = false end
+                hum.PlatformStand = false
             end
         end)
     else
+        ncRestore()
+    end
+end
+
+-- 4b. SLIM HITBOX
+-- Keeps collisions ON (you still cannot walk through walls) but makes the body thinner, so it fits
+-- narrow gaps: head / torso collision is switched off and the root part is narrowed to SL.width.
+local SL = { conn = nil, orig = setmetatable({}, { __mode = "k" }), hrp = nil, hrpSize = nil, width = 1 }
+local SLIM_PARTS = { "Head", "UpperTorso", "LowerTorso", "Torso" }
+
+local function slimRestore()
+    for part, was in pairs(SL.orig) do
+        if part.Parent then part.CanCollide = was end
+    end
+    SL.orig = setmetatable({}, { __mode = "k" })
+    if SL.hrp and SL.hrp.Parent and SL.hrpSize then SL.hrp.Size = SL.hrpSize end
+    SL.hrp, SL.hrpSize = nil, nil
+end
+
+local function setSlimMode(on)
+    if SL.conn then
+        SL.conn:Disconnect()
+        SL.conn = nil
+    end
+    slimRestore()
+    if not on then return end
+    SL.conn = RunService.Stepped:Connect(function()
         local char = LocalPlayer.Character
-        if char then
-            for _, v in ipairs(char:GetDescendants()) do
-                if v:IsA("BasePart") then
-                    v.CanCollide = true
-                end
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        if SL.hrp ~= hrp then
+            slimRestore()
+            SL.hrp, SL.hrpSize = hrp, hrp.Size
+        end
+        local size = hrp.Size
+        if size.X ~= SL.width or size.Z ~= SL.width then
+            hrp.Size = Vector3.new(SL.width, SL.hrpSize.Y, SL.width)
+        end
+        for _, name in ipairs(SLIM_PARTS) do
+            local part = char:FindFirstChild(name)
+            if part and part:IsA("BasePart") and part.CanCollide then
+                if SL.orig[part] == nil then SL.orig[part] = true end
+                part.CanCollide = false
             end
         end
-    end
+    end)
 end
 
 -- 5. AURA (AUTO GRAB ZENI & ITEMS)
@@ -1247,29 +1348,29 @@ local function promptFilter(prompt)
     return string.find(text, "search") or string.find(text, "pick up") or string.find(text, "open")
 end
 
+-- Prompts are tracked through events instead of scanning the whole workspace every frame.
+local AU = { prompts = {}, conns = {} }
+
 local function triggerNearbyPromptsOnce()
-    local character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
-    for _, descendant in pairs(workspace:GetDescendants()) do
-        if descendant:IsA("ProximityPrompt") and descendant.Enabled and descendant.Parent and promptFilter(descendant) then
-            if descendant.Parent:IsA("BasePart") then
-                local distance = (character:WaitForChild("HumanoidRootPart").Position - descendant.Parent.Position).Magnitude
-                local uniqueId = descendant:GetDebugId()
-                local rec = triggeredPrompts[uniqueId]
-                if distance <= descendant.MaxActivationDistance then
-                    -- Fire once per visit, like the original. If the SAME prompt is still enabled and still
-                    -- matching a second later, the first fire did not go through (this was the "stuck, never
-                    -- opens / never picks up while standing next to it" case) -> try again, max 3 retries.
-                    if not rec or (rec.n < 4 and os.clock() - rec.t > 1) then
-                        local ok = pcall(function()
-                            fireproximityprompt(descendant)
-                        end)
-                        if ok then
-                            triggeredPrompts[uniqueId] = { t = os.clock(), n = rec and (rec.n + 1) or 1 }
-                        end
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local myPos, now = hrp.Position, os.clock()
+    for prompt in pairs(AU.prompts) do
+        local host = prompt.Parent
+        if host and host:IsA("BasePart") and prompt.Enabled and promptFilter(prompt) then
+            local rec = triggeredPrompts[prompt]
+            if (myPos - host.Position).Magnitude <= prompt.MaxActivationDistance then
+                -- Fire once per visit. If the SAME prompt is still enabled and matching a second later,
+                -- the first fire did not go through -> retry (max 3 retries).
+                if not rec or (rec.n < 4 and now - rec.t > 1) then
+                    local ok = pcall(fireproximityprompt, prompt)
+                    if ok then
+                        triggeredPrompts[prompt] = { t = now, n = rec and (rec.n + 1) or 1 }
                     end
-                elseif rec then
-                    triggeredPrompts[uniqueId] = nil
                 end
+            elseif rec then
+                triggeredPrompts[prompt] = nil
             end
         end
     end
@@ -1281,11 +1382,34 @@ local function setAuraMode(on)
         auraLoop:Disconnect()
         auraLoop = nil
     end
-    if on then
-        auraLoop = RunService.Heartbeat:Connect(function()
-            triggerNearbyPromptsOnce()
-        end)
-    end
+    for _, c in ipairs(AU.conns) do c:Disconnect() end
+    AU.conns = {}
+    triggeredPrompts = {}
+    local set = {}
+    AU.prompts = set
+    if not on then return end
+
+    AU.conns[1] = workspace.DescendantAdded:Connect(function(d)
+        if d:IsA("ProximityPrompt") then set[d] = true end
+    end)
+    AU.conns[2] = workspace.DescendantRemoving:Connect(function(d)
+        if set[d] then set[d] = nil end
+        triggeredPrompts[d] = nil
+    end)
+    task.spawn(function()
+        for _, d in ipairs(snapshotDescendants(workspace)) do
+            if AU.prompts ~= set then return end
+            if d.Parent and d:IsA("ProximityPrompt") then set[d] = true end
+        end
+    end)
+
+    local acc = 0
+    auraLoop = RunService.Heartbeat:Connect(function(dt)
+        acc = acc + dt
+        if acc < 0.12 then return end   -- ~8 checks per second is plenty
+        acc = 0
+        triggerNearbyPromptsOnce()
+    end)
 end
 
 
@@ -1379,10 +1503,8 @@ end
 local function scanItems()
     local hrp = getHRP()
     local myP = hrp and hrp.Position or Vector3.zero
-    local list, n = {}, 0
-    for _, d in ipairs(workspace:GetDescendants()) do
-        n = n + 1
-        if n % 2500 == 0 then task.wait() end
+    local list = {}
+    for _, d in ipairs(snapshotDescendants(workspace)) do
         if d:IsA("BasePart") then
             local ok, name, cat = pcall(classify, d)
             local c = ok and cat and CATEGORIES[cat]
@@ -1436,13 +1558,13 @@ local function hideOwner(prompt)
     return prompt.Parent
 end
 
-local function scanHides()
+local function scanHides(fast)
     local hrp = getHRP()
     local myP = hrp and hrp.Position or Vector3.zero
     local list, n = {}, 0
-    for _, d in ipairs(workspace:GetDescendants()) do
+    for _, d in ipairs(snapshotDescendants(workspace, fast)) do
         n = n + 1
-        if n % 2500 == 0 then task.wait() end
+        if not fast and n % 2500 == 0 then task.wait() end
         if d:IsA("ProximityPrompt") and d.Enabled and d.Parent and d.Parent:IsA("BasePart") then
             local txt = string.lower((d.ActionText or "") .. " " .. (d.ObjectText or ""))
             if string.find(txt, "hide", 1, true) then
@@ -1519,11 +1641,9 @@ local function isRoomModel(inst)
 end
 
 local function scanRooms()
-    local list, n = {}, 0
-    for _, d in ipairs(workspace:GetDescendants()) do
-        n = n + 1
-        if n % 3000 == 0 then task.wait() end
-        if isRoomModel(d) then
+    local list = {}
+    for _, d in ipairs(snapshotDescendants(workspace)) do
+        if d.Parent and isRoomModel(d) then
             -- the full-model bounding box is often off -> use the Area / Prim part as the room region
             local part = d:FindFirstChild("Area") or d:FindFirstChild("Prim")
             local pos = (part and part:IsA("BasePart")) and part.Position or d:GetPivot().Position
@@ -1587,11 +1707,23 @@ local function tpToRoom(label)
     notify(L("n_tpto", e.label))
 end
 
+-- Rooms are only rescanned when a room model actually appears / disappears.
+local roomsDirty = true
+workspace.DescendantAdded:Connect(function(d)
+    if d:IsA("Model") and isRoomModel(d) then roomsDirty = true end
+end)
+workspace.DescendantRemoving:Connect(function(d)
+    if d:IsA("Model") and isRoomModel(d) then roomsDirty = true end
+end)
+
 task.spawn(function()
     task.wait(3)
     while true do
-        pcall(refreshRooms)
-        task.wait(8)
+        if roomsDirty then
+            roomsDirty = false
+            pcall(refreshRooms)
+        end
+        task.wait(2)
     end
 end)
 
@@ -1686,7 +1818,7 @@ do
                     elseif d <= FH.dangerDist and tick() >= nextTry then
                         local e = FH.pickHide(cache, enemies, true)
                         if not e then
-                            local ok, fresh = pcall(scanHides)
+                            local ok, fresh = pcall(scanHides, true)
                             if ok and fresh then
                                 cache = fresh
                                 e = FH.pickHide(fresh, enemies, true)
@@ -1735,6 +1867,14 @@ Tabs.Main:AddToggle({
     Default = false,
     Callback = function(state)
         setNoclipMode(state)
+    end
+})
+
+Tabs.Main:AddToggle({
+    Name = L("tg_slim"),
+    Default = false,
+    Callback = function(state)
+        setSlimMode(state)
     end
 })
 
